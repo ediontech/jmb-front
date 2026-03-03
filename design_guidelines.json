@@ -1,0 +1,138 @@
+{
+  "design_system": {
+    "identity": {
+      "name": "JAMB CBT Pro",
+      "tone": "Authoritative, High-Performance, Encouraging",
+      "archetype": "The Performance Pro (Hybrid)",
+      "primary_color_name": "Emerald Success",
+      "theme_strategy": "Hybrid (Light Marketing / Focus Dark Mode for Exams)"
+    },
+    "typography": {
+      "headings": {
+        "family": "Chivo, sans-serif",
+        "weights": ["300", "900"],
+        "usage": "Use Black (900) for hero titles, Light (300) for subtitles. Tight tracking."
+      },
+      "body": {
+        "family": "Manrope, sans-serif",
+        "weights": ["400", "500", "600"],
+        "usage": "High legibility. 1.6 line height for question text."
+      },
+      "imports": [
+        "https://fonts.googleapis.com/css2?family=Chivo:wght@300;900&family=Manrope:wght@400;500;600&display=swap"
+      ]
+    },
+    "colors": {
+      "palette": {
+        "primary": {
+          "DEFAULT": "#047857",
+          "foreground": "#FFFFFF",
+          "hover": "#065f46"
+        },
+        "secondary": {
+          "DEFAULT": "#f8fafc",
+          "foreground": "#0f172a"
+        },
+        "accent": {
+          "DEFAULT": "#e11d48",
+          "foreground": "#FFFFFF"
+        },
+        "background": "#ffffff",
+        "foreground": "#0f172a",
+        "exam_interface": {
+          "bg": "#f0fdf4",
+          "timer_bg": "#b91c1c",
+          "timer_text": "#ffffff",
+          "answered": "#16a34a",
+          "unanswered": "#94a3b8",
+          "current": "#fbbf24"
+        }
+      },
+      "gradients": {
+        "hero": "bg-gradient-to-br from-emerald-50 to-white",
+        "exam_header": "bg-gradient-to-r from-emerald-800 to-emerald-900"
+      }
+    },
+    "layout_strategies": {
+      "marketing": {
+        "grid": "Bento Grid (Mode A)",
+        "spacing": "Generous (p-8 to p-24)",
+        "container": "max-w-7xl mx-auto"
+      },
+      "dashboard": {
+        "grid": "High Density Grid (Mode B)",
+        "card_style": "Flat, 1px border, no shadow",
+        "sidebar": "Fixed width 280px"
+      },
+      "cbt_interface": {
+        "style": "Retro-Futurism / Terminal",
+        "structure": "Fixed Top Bar, Split View (Question Left, Number Grid Right)",
+        "focus_mode": "No distractions, strict hierarchy"
+      }
+    },
+    "components": {
+      "buttons": {
+        "style": "Sharp corners or slight 4px radius",
+        "animation": "transform hover:-translate-y-1 transition-all duration-200"
+      },
+      "cards": {
+        "marketing": "p-8 border-l-4 border-emerald-500 bg-white shadow-xl shadow-emerald-900/5",
+        "dashboard": "p-6 border border-slate-200 bg-white"
+      },
+      "inputs": {
+        "style": "h-12 bg-slate-50 border-slate-200 focus:ring-2 focus:ring-emerald-500 rounded-md"
+      }
+    },
+    "assets": {
+      "images": {
+        "hero_main": "https://images.unsplash.com/photo-1655720348616-184ae7fad7e3?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxOTJ8MHwxfHNlYXJjaHwyfHxhZnJpY2FuJTIwc3R1ZGVudHMlMjB1c2luZyUyMGNvbXB1dGVyJTIwZm9yJTIwZXhhbXxlbnwwfHx8fDE3NzI1NTQ1MjN8MA&ixlib=rb-4.1.0&q=85",
+        "feature_cbt": "https://images.unsplash.com/photo-1731834453355-df041245e7d7?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1ODF8MHwxfHNlYXJjaHwxfHxtb2Rlcm4lMjBjb21wdXRlciUyMGJhc2VkJTIwdGVzdCUyMGNlbnRlcnxlbnwwfHx8fDE3NzI1NTQ1MjR8MA&ixlib=rb-4.1.0&q=85",
+        "testimonial_grad": "https://images.unsplash.com/photo-1768489038182-7db6980fd841?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTYxOTJ8MHwxfHNlYXJjaHwyfHxhZnJpY2FuJTIwc3R1ZGVudHMlMjB1c2luZyUyMGNvbXB1dGVyJTIwZm9yJTIwZXhhbXxlbnwwfHx8fDE3NzI1NTQ1MjN8MA&ixlib=rb-4.1.0&q=85",
+        "logo_placeholder": "https://via.placeholder.com/150x50?text=JAMB+CBT"
+      },
+      "icons": "Use lucide-react (Brain, Clock, Award, CheckCircle, AlertTriangle, ChevronRight)"
+    }
+  },
+  "database_schema": {
+    "instructions": "Create a file named /app/backend/schema.sql with the following structure. Use MySQL syntax.",
+    "tables": [
+      {
+        "name": "users",
+        "columns": "id INT AUTO_INCREMENT PRIMARY KEY, full_name VARCHAR(255), email VARCHAR(255) UNIQUE, password_hash VARCHAR(255), gender ENUM('Male', 'Female'), role ENUM('student', 'admin') DEFAULT 'student', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
+      },
+      {
+        "name": "subjects",
+        "columns": "id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(100) UNIQUE, code VARCHAR(20)"
+      },
+      {
+        "name": "exams",
+        "columns": "id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(255), subject_id INT, duration_minutes INT, total_questions INT, FOREIGN KEY (subject_id) REFERENCES subjects(id)"
+      },
+      {
+        "name": "questions",
+        "columns": "id INT AUTO_INCREMENT PRIMARY KEY, exam_id INT, content TEXT, option_a VARCHAR(255), option_b VARCHAR(255), option_c VARCHAR(255), option_d VARCHAR(255), correct_option ENUM('A', 'B', 'C', 'D'), FOREIGN KEY (exam_id) REFERENCES exams(id)"
+      },
+      {
+        "name": "user_exam_attempts",
+        "columns": "id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, exam_id INT, score INT, status ENUM('in_progress', 'completed') DEFAULT 'in_progress', started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, completed_at TIMESTAMP NULL, FOREIGN KEY (user_id) REFERENCES users(id), FOREIGN KEY (exam_id) REFERENCES exams(id)"
+      }
+    ]
+  },
+  "implementation_steps": [
+    "1. Setup Shadcn: Run `npx shadcn@latest init` (if not full) and add `button`, `card`, `input`, `label`, `radio-group`, `tabs`, `progress`, `dialog`.",
+    "2. Database: Create `/app/backend/schema.sql` and `/app/backend/database.py` (FastAPI connection).",
+    "3. Auth: Implement Signup (with Gender selection) and Login pages. Redirect to Dashboard.",
+    "4. Dashboard: Create sidebar layout. Show 'Start Practice' and 'My Performance'.",
+    "5. CBT Interface: Create `/practice/:examId`. ESSENTIAL: Split screen. Left=Question, Right=Number Grid. Top=Timer.",
+    "6. Landing: Hero section with 'Start Practice' CTA, Features grid, Stats counter.",
+    "7. Contact: Simple form using Shadcn Input/Textarea."
+  ],
+  "universal_guidelines": [
+    "Do NOT use gradients for text.",
+    "Do NOT center everything. Use left align for serious content.",
+    "Use 'Chivo' font for all headings to give it a distinct look.",
+    "Ensure the Timer in CBT mode is Red and highly visible.",
+    "On Mobile: Collapse the Question Number grid into a drawer.",
+    "Use data-testid for all interactive elements."
+  ]
+}
