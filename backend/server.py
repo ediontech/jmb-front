@@ -11,7 +11,6 @@ from datetime import datetime, timedelta, timezone
 import jwt
 import bcrypt
 from database import db
-from admin_routes import admin_router
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -78,10 +77,7 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
         if not user_id:
             raise HTTPException(status_code=401, detail="Invalid token")
         
-        user = await db.execute_one(
-            "SELECT id, full_name, email, gender, role FROM users WHERE id = %s",
-            (user_id,)
-        )
+        user = await db.db.users.find_one({'id': user_id}, {'_id': 0})
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
         return user
@@ -98,19 +94,25 @@ async def root():
 @api_router.post("/auth/signup", response_model=AuthResponse)
 async def signup(data: SignupRequest):
     # Check if user exists
-    existing = await db.execute_one(
-        "SELECT id FROM users WHERE email = %s",
-        (data.email,)
-    )
+    existing = await db.db.users.find_one({'email': data.email})
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
     
     # Create user
+    user_id = await db.get_next_sequence('users')
     hashed_pw = hash_password(data.password)
-    user_id = await db.execute_insert(
-        "INSERT INTO users (full_name, email, password_hash, gender) VALUES (%s, %s, %s, %s)",
-        (data.full_name, data.email, hashed_pw, data.gender)
-    )
+    
+    user_doc = {
+        'id': user_id,
+        'full_name': data.full_name,
+        'email': data.email,
+        'password_hash': hashed_pw,
+        'gender': data.gender,
+        'role': 'student',
+        'created_at': datetime.now(timezone.utc)
+    }
+    
+    await db.db.users.insert_one(user_doc)
     
     token = create_token(user_id, data.email)
     return {
@@ -126,10 +128,7 @@ async def signup(data: SignupRequest):
 
 @api_router.post("/auth/login", response_model=AuthResponse)
 async def login(data: LoginRequest):
-    user = await db.execute_one(
-        "SELECT id, full_name, email, password_hash, gender, role FROM users WHERE email = %s",
-        (data.email,)
-    )
+    user = await db.db.users.find_one({'email': data.email}, {'_id': 0})
     
     if not user or not verify_password(data.password, user['password_hash']):
         raise HTTPException(status_code=401, detail="Invalid email or password")
@@ -142,7 +141,7 @@ async def login(data: LoginRequest):
             "full_name": user['full_name'],
             "email": user['email'],
             "gender": user['gender'],
-            "role": user['role']
+            "role": user.get('role', 'student')
         }
     }
 
@@ -152,61 +151,62 @@ async def get_me(current_user: dict = Depends(get_current_user)):
 
 @api_router.post("/contact")
 async def contact_us(data: ContactRequest):
-    await db.execute_insert(
-        "INSERT INTO contact_messages (full_name, email, message) VALUES (%s, %s, %s)",
-        (data.full_name, data.email, data.message)
-    )
+    contact_id = await db.get_next_sequence('contact_messages')
+    contact_doc = {
+        'id': contact_id,
+        'full_name': data.full_name,
+        'email': data.email,
+        'message': data.message,
+        'created_at': datetime.now(timezone.utc)
+    }
+    await db.db.contact_messages.insert_one(contact_doc)
     return {"message": "Message sent successfully"}
 
 @api_router.get("/subjects")
 async def get_subjects():
-    subjects = await db.execute_query("SELECT id, name, code FROM subjects ORDER BY name")
+    subjects = await db.db.subjects.find({}, {'_id': 0}).sort('name', 1).to_list(100)
     return {"subjects": subjects}
 
 @api_router.get("/exams")
 async def get_exams(subject_id: Optional[int] = None):
-    if subject_id:
-        exams = await db.execute_query(
-            """SELECT e.id, e.title, e.duration_minutes, e.total_questions, 
-               s.name as subject_name, s.code as subject_code
-               FROM exams e 
-               JOIN subjects s ON e.subject_id = s.id 
-               WHERE e.subject_id = %s
-               ORDER BY e.created_at DESC""",
-            (subject_id,)
-        )
-    else:
-        exams = await db.execute_query(
-            """SELECT e.id, e.title, e.duration_minutes, e.total_questions,
-               s.name as subject_name, s.code as subject_code
-               FROM exams e 
-               JOIN subjects s ON e.subject_id = s.id 
-               ORDER BY e.created_at DESC"""
-        )
+    query = {'subject_id': subject_id} if subject_id else {}
+    exams = await db.db.exams.find(query, {'_id': 0}).to_list(100)
+    
+    # Get subject names
+    for exam in exams:
+        subject = await db.db.subjects.find_one({'id': exam['subject_id']}, {'_id': 0})
+        if subject:
+            exam['subject_name'] = subject['name']
+            exam['subject_code'] = subject['code']
+    
     return {"exams": exams}
 
 @api_router.post("/exam/start")
 async def start_exam(data: ExamAttemptRequest, current_user: dict = Depends(get_current_user)):
     # Get exam details
-    exam = await db.execute_one(
-        "SELECT id, total_questions FROM exams WHERE id = %s",
-        (data.exam_id,)
-    )
+    exam = await db.db.exams.find_one({'id': data.exam_id}, {'_id': 0})
     if not exam:
         raise HTTPException(status_code=404, detail="Exam not found")
     
     # Create attempt
-    attempt_id = await db.execute_insert(
-        "INSERT INTO user_exam_attempts (user_id, exam_id, total_questions) VALUES (%s, %s, %s)",
-        (current_user['id'], data.exam_id, exam['total_questions'])
-    )
+    attempt_id = await db.get_next_sequence('user_exam_attempts')
+    attempt_doc = {
+        'id': attempt_id,
+        'user_id': current_user['id'],
+        'exam_id': data.exam_id,
+        'score': 0,
+        'total_questions': exam['total_questions'],
+        'status': 'in_progress',
+        'started_at': datetime.now(timezone.utc),
+        'completed_at': None
+    }
+    await db.db.user_exam_attempts.insert_one(attempt_doc)
     
     # Get questions
-    questions = await db.execute_query(
-        """SELECT id, question_number, content, option_a, option_b, option_c, option_d 
-           FROM questions WHERE exam_id = %s ORDER BY question_number""",
-        (data.exam_id,)
-    )
+    questions = await db.db.questions.find(
+        {'exam_id': data.exam_id},
+        {'_id': 0, 'correct_option': 0}  # Don't send correct answer to client
+    ).sort('question_number', 1).to_list(1000)
     
     return {
         "attempt_id": attempt_id,
@@ -217,149 +217,180 @@ async def start_exam(data: ExamAttemptRequest, current_user: dict = Depends(get_
 @api_router.post("/exam/answer")
 async def submit_answer(data: SubmitAnswerRequest, current_user: dict = Depends(get_current_user)):
     # Verify attempt belongs to user
-    attempt = await db.execute_one(
-        "SELECT id, user_id FROM user_exam_attempts WHERE id = %s AND user_id = %s",
-        (data.attempt_id, current_user['id'])
-    )
+    attempt = await db.db.user_exam_attempts.find_one({
+        'id': data.attempt_id,
+        'user_id': current_user['id']
+    }, {'_id': 0})
+    
     if not attempt:
         raise HTTPException(status_code=404, detail="Attempt not found")
     
     # Get correct answer
-    question = await db.execute_one(
-        "SELECT correct_option FROM questions WHERE id = %s",
-        (data.question_id,)
-    )
+    question = await db.db.questions.find_one({'id': data.question_id}, {'_id': 0})
     if not question:
         raise HTTPException(status_code=404, detail="Question not found")
     
     is_correct = question['correct_option'] == data.selected_option
     
     # Check if answer already exists
-    existing = await db.execute_one(
-        "SELECT id FROM user_answers WHERE attempt_id = %s AND question_id = %s",
-        (data.attempt_id, data.question_id)
-    )
+    existing = await db.db.user_answers.find_one({
+        'attempt_id': data.attempt_id,
+        'question_id': data.question_id
+    })
     
     if existing:
         # Update existing answer
-        await db.execute_insert(
-            "UPDATE user_answers SET selected_option = %s, is_correct = %s WHERE id = %s",
-            (data.selected_option, is_correct, existing['id'])
+        await db.db.user_answers.update_one(
+            {'id': existing['id']},
+            {'$set': {
+                'selected_option': data.selected_option,
+                'is_correct': is_correct,
+                'answered_at': datetime.now(timezone.utc)
+            }}
         )
     else:
         # Insert new answer
-        await db.execute_insert(
-            "INSERT INTO user_answers (attempt_id, question_id, selected_option, is_correct) VALUES (%s, %s, %s, %s)",
-            (data.attempt_id, data.question_id, data.selected_option, is_correct)
-        )
+        answer_id = await db.get_next_sequence('user_answers')
+        answer_doc = {
+            'id': answer_id,
+            'attempt_id': data.attempt_id,
+            'question_id': data.question_id,
+            'selected_option': data.selected_option,
+            'is_correct': is_correct,
+            'answered_at': datetime.now(timezone.utc)
+        }
+        await db.db.user_answers.insert_one(answer_doc)
     
     return {"success": True, "is_correct": is_correct}
 
 @api_router.post("/exam/complete")
 async def complete_exam(data: CompleteExamRequest, current_user: dict = Depends(get_current_user)):
     # Verify attempt
-    attempt = await db.execute_one(
-        "SELECT id, user_id, exam_id FROM user_exam_attempts WHERE id = %s AND user_id = %s",
-        (data.attempt_id, current_user['id'])
-    )
+    attempt = await db.db.user_exam_attempts.find_one({
+        'id': data.attempt_id,
+        'user_id': current_user['id']
+    }, {'_id': 0})
+    
     if not attempt:
         raise HTTPException(status_code=404, detail="Attempt not found")
     
     # Calculate score
-    correct_count = await db.execute_one(
-        "SELECT COUNT(*) as count FROM user_answers WHERE attempt_id = %s AND is_correct = 1",
-        (data.attempt_id,)
-    )
-    score = correct_count['count'] if correct_count else 0
+    correct_count = await db.db.user_answers.count_documents({
+        'attempt_id': data.attempt_id,
+        'is_correct': True
+    })
     
     # Update attempt
-    await db.execute_insert(
-        "UPDATE user_exam_attempts SET score = %s, status = 'completed', completed_at = NOW() WHERE id = %s",
-        (score, data.attempt_id)
+    await db.db.user_exam_attempts.update_one(
+        {'id': data.attempt_id},
+        {'$set': {
+            'score': correct_count,
+            'status': 'completed',
+            'completed_at': datetime.now(timezone.utc)
+        }}
     )
     
-    return {"score": score, "status": "completed"}
+    return {"score": correct_count, "status": "completed"}
 
 @api_router.get("/dashboard/stats")
 async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):
     # Total attempts
-    total_attempts = await db.execute_one(
-        "SELECT COUNT(*) as count FROM user_exam_attempts WHERE user_id = %s AND status = 'completed'",
-        (current_user['id'],)
-    )
+    total_attempts = await db.db.user_exam_attempts.count_documents({
+        'user_id': current_user['id'],
+        'status': 'completed'
+    })
     
     # Average score
-    avg_score = await db.execute_one(
-        """SELECT AVG(score) as avg, AVG(score / total_questions * 100) as percentage 
-           FROM user_exam_attempts WHERE user_id = %s AND status = 'completed'""",
-        (current_user['id'],)
-    )
+    pipeline = [
+        {'$match': {'user_id': current_user['id'], 'status': 'completed'}},
+        {'$group': {
+            '_id': None,
+            'avg_score': {'$avg': '$score'},
+            'avg_percentage': {
+                '$avg': {
+                    '$multiply': [
+                        {'$divide': ['$score', '$total_questions']},
+                        100
+                    ]
+                }
+            }
+        }}
+    ]
+    
+    avg_result = await db.db.user_exam_attempts.aggregate(pipeline).to_list(1)
+    avg_score = avg_result[0]['avg_score'] if avg_result else 0
+    avg_percentage = avg_result[0]['avg_percentage'] if avg_result else 0
     
     # Recent attempts
-    recent = await db.execute_query(
-        """SELECT ua.id, ua.score, ua.total_questions, ua.completed_at,
-           e.title as exam_title, s.name as subject_name
-           FROM user_exam_attempts ua
-           JOIN exams e ON ua.exam_id = e.id
-           JOIN subjects s ON e.subject_id = s.id
-           WHERE ua.user_id = %s AND ua.status = 'completed'
-           ORDER BY ua.completed_at DESC LIMIT 5""",
-        (current_user['id'],)
-    )
+    recent = await db.db.user_exam_attempts.find({
+        'user_id': current_user['id'],
+        'status': 'completed'
+    }, {'_id': 0}).sort('completed_at', -1).limit(5).to_list(5)
+    
+    # Get exam and subject names
+    for attempt in recent:
+        exam = await db.db.exams.find_one({'id': attempt['exam_id']}, {'_id': 0})
+        if exam:
+            attempt['exam_title'] = exam['title']
+            subject = await db.db.subjects.find_one({'id': exam['subject_id']}, {'_id': 0})
+            if subject:
+                attempt['subject_name'] = subject['name']
     
     return {
-        "total_attempts": total_attempts['count'] if total_attempts else 0,
-        "average_score": round(avg_score['avg'] or 0, 1),
-        "average_percentage": round(avg_score['percentage'] or 0, 1),
+        "total_attempts": total_attempts,
+        "average_score": round(avg_score, 1),
+        "average_percentage": round(avg_percentage, 1),
         "recent_attempts": recent
     }
 
 @api_router.get("/stats/global")
 async def get_global_stats():
-    # Total students
-    total_students = await db.execute_one(
-        "SELECT COUNT(*) as count FROM users WHERE role = 'student'"
-    )
-    
-    # Total questions
-    total_questions = await db.execute_one(
-        "SELECT COUNT(*) as count FROM questions"
-    )
+    total_students = await db.db.users.count_documents({'role': 'student'})
+    total_questions = await db.db.questions.count_documents({})
     
     return {
-        "total_students": total_students['count'] if total_students else 0,
-        "total_questions": total_questions['count'] if total_questions else 0,
+        "total_students": total_students,
+        "total_questions": total_questions,
         "success_rate": 98
     }
 
 @api_router.get("/exam/results/{attempt_id}")
 async def get_exam_results(attempt_id: int, current_user: dict = Depends(get_current_user)):
     # Get attempt details
-    attempt = await db.execute_one(
-        """SELECT ua.*, e.title, e.total_questions, s.name as subject_name
-           FROM user_exam_attempts ua
-           JOIN exams e ON ua.exam_id = e.id
-           JOIN subjects s ON e.subject_id = s.id
-           WHERE ua.id = %s AND ua.user_id = %s""",
-        (attempt_id, current_user['id'])
-    )
+    attempt = await db.db.user_exam_attempts.find_one({
+        'id': attempt_id,
+        'user_id': current_user['id']
+    }, {'_id': 0})
     
     if not attempt:
         raise HTTPException(status_code=404, detail="Attempt not found")
     
-    # Get user answers with correct answers
-    answers = await db.execute_query(
-        """SELECT ua.*, q.content, q.option_a, q.option_b, q.option_c, q.option_d, q.correct_option
-           FROM user_answers ua
-           JOIN questions q ON ua.question_id = q.id
-           WHERE ua.attempt_id = %s
-           ORDER BY q.question_number""",
-        (attempt_id,)
-    )
+    # Get exam and subject info
+    exam = await db.db.exams.find_one({'id': attempt['exam_id']}, {'_id': 0})
+    if exam:
+        attempt['title'] = exam['title']
+        subject = await db.db.subjects.find_one({'id': exam['subject_id']}, {'_id': 0})
+        if subject:
+            attempt['subject_name'] = subject['name']
+    
+    # Get user answers with questions
+    answers = await db.db.user_answers.find({'attempt_id': attempt_id}, {'_id': 0}).to_list(1000)
+    
+    # Add question details to each answer
+    for answer in answers:
+        question = await db.db.questions.find_one({'id': answer['question_id']}, {'_id': 0})
+        if question:
+            answer['content'] = question['content']
+            answer['option_a'] = question['option_a']
+            answer['option_b'] = question['option_b']
+            answer['option_c'] = question['option_c']
+            answer['option_d'] = question['option_d']
+            answer['correct_option'] = question['correct_option']
     
     time_taken = None
-    if attempt['started_at'] and attempt['completed_at']:
-        time_taken = int((attempt['completed_at'] - attempt['started_at']).total_seconds() / 60)
+    if attempt.get('started_at') and attempt.get('completed_at'):
+        time_diff = attempt['completed_at'] - attempt['started_at']
+        time_taken = int(time_diff.total_seconds() / 60)
     
     return {
         "attempt": attempt,
@@ -368,9 +399,11 @@ async def get_exam_results(attempt_id: int, current_user: dict = Depends(get_cur
         "percentage": round((attempt['score'] / attempt['total_questions']) * 100, 1) if attempt['total_questions'] > 0 else 0
     }
 
+# Import admin routes
+from admin_routes import admin_router
 
 app.include_router(api_router)
-app.include_router(admin_router)  # Add admin routes
+app.include_router(admin_router)
 
 app.add_middleware(
     CORSMiddleware,
