@@ -1,34 +1,51 @@
-.App-logo {
-    height: 40vmin;
-    pointer-events: none;
+@import url('https://fonts.googleapis.com/css2?family=Chivo:wght@300;900&family=Manrope:wght@400;500;600&display=swap');
+
+.App {
+  min-height: 100vh;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-    .App-logo {
-        animation: App-logo-spin infinite 20s linear;
-    }
+body {
+  font-family: 'Manrope', sans-serif;
 }
 
-.App-header {
-    background-color: #0f0f10;
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    font-size: calc(10px + 2vmin);
-    color: white;
+h1, h2, h3, h4, h5, h6 {
+  font-family: 'Chivo', sans-serif;
 }
 
-.App-link {
-    color: #61dafb;
+.hero-title {
+  font-family: 'Chivo', sans-serif;
+  font-weight: 900;
+  letter-spacing: -0.02em;
 }
 
-@keyframes App-logo-spin {
-    from {
-        transform: rotate(0deg);
-    }
-    to {
-        transform: rotate(360deg);
-    }
+.hero-subtitle {
+  font-family: 'Chivo', sans-serif;
+  font-weight: 300;
+}
+
+.timer-red {
+  background-color: #b91c1c;
+  color: white;
+}
+
+.exam-bg {
+  background-color: #f0fdf4;
+}
+
+.question-card {
+  border-left: 4px solid #047857;
+  background: white;
+  box-shadow: 0 10px 15px -3px rgba(4, 120, 87, 0.05);
+}
+
+.cbt-button:hover {
+  transform: translateY(-2px);
+  transition: all 0.2s;
+}
+
+.stats-counter {
+  font-family: 'Chivo', sans-serif;
+  font-weight: 900;
+  font-size: 3rem;
+  color: #047857;
 }
